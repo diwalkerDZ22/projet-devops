@@ -1,7 +1,10 @@
-# Base, migrations et API Dari :
+# Dari en une commande, sur une machine vierge (Docker seul) :
 #
 #   cp .env.example .env          # puis remplir les secrets
-#   docker compose up -d --build  # API sur http://localhost:8000/docs
+#   docker compose up -d --build  # http://localhost:8080
+#
+# Données de démonstration :
+#   docker compose --profile demo run --rm seed
 
 name: dari
 
@@ -11,6 +14,8 @@ x-backend-env: &backend-env
   DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-dari}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant dans .env}@db:5432/${POSTGRES_DB:-dari}}
   DATABASE_SSLMODE: ${DATABASE_SSLMODE:-disable}
   APP_VERSION: ${APP_VERSION:-dev}
+  # uvicorn --root-path : l'API est publiée sous /api par Nginx (Swagger trouve son openapi.json)
+  UVICORN_ROOT_PATH: /api
   LOG_FORMAT: json
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   EMAIL_BACKEND: ${EMAIL_BACKEND:-console}
@@ -67,8 +72,34 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    expose:
+      - "8000"
+
+  frontend:
+    image: ${FRONTEND_IMAGE:-dari-frontend:local}
+    build: ./frontend
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  seed:
+    profiles: ["demo"]
+    image: ${BACKEND_IMAGE:-dari-backend:local}
+    build:
+      context: ./backend
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    environment:
+      <<: *backend-env
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}   # obligatoire pour ce profil : le script refuse sans
+    command: ["python", "-m", "scripts.seed_demo"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
 
 volumes:
   db-data:
