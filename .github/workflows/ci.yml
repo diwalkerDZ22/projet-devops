@@ -1,5 +1,6 @@
 # Intégration continue : à chaque push et pull request.
-# backend (lint + tests) | migrations et sauvegarde sur PostgreSQL | frontend (lint + tests + build).
+# backend (lint + tests) | migrations et sauvegarde sur PostgreSQL | frontend (lint + tests + build)
+# | images Docker et démarrage complet avec Docker Compose.
 name: CI
 
 on:
@@ -111,3 +112,37 @@ jobs:
         run: npm test
       - name: Build (typecheck + Vite)
         run: npm run build
+
+  docker:
+    name: Images Docker et démarrage complet
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fichier .env de test (secrets générés pour ce job)
+        run: |
+          cp .env.example .env
+          sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
+          sed -i "s/^AUTH_SECRET_KEY=.*/AUTH_SECRET_KEY=$(openssl rand -hex 32)/" .env
+          sed -i "s/^DEMO_PASSWORD=.*/DEMO_PASSWORD=ci-demo-uniquement/" .env
+      - name: Démarrage sur machine vierge (une commande)
+        run: docker compose up -d --build
+        env:
+          APP_VERSION: ${{ github.sha }}
+      - name: Attente du healthcheck
+        run: curl -fsS --retry 40 --retry-delay 3 --retry-all-errors http://localhost:8080/api/health
+      - name: Données de démonstration
+        run: docker compose --profile demo run --rm seed
+      - name: Tests de fumée à travers Nginx
+        run: |
+          set -e
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fsS http://localhost:8080/api/health | tee /dev/stderr | grep -q '"database":"ok"'
+          token=$(curl -fsS -X POST http://localhost:8080/api/auth/token -d "username=etudiant1&password=ci-demo-uniquement" | jq -r .access_token)
+          curl -fsS http://localhost:8080/api/moi/resultats -H "Authorization: Bearer $token" | jq -e 'length == 1'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/metrics)" = 404
+      - name: Journaux en cas d'échec
+        if: failure()
+        run: docker compose logs --no-color
+      - run: docker compose down -v
+        if: always()
