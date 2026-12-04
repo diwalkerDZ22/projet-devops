@@ -1,0 +1,15 @@
+# Surcouche de production : images publiées par la CD (Docker Hub, publiques), aucune construction sur le serveur.
+#   REGISTRY=docker.io/<namespace> VERSION=v1.0.0 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Utilisée par ops/deploy/deployer.sh.
+
+x-backend-image: &backend-image
+  image: ${REGISTRY:?REGISTRY manquant}/dari-backend:${VERSION:?VERSION manquante}
+  build: !reset null
+
+services:
+  migrate: *backend-image
+  backend: *backend-image
+  seed: *backend-image
+  frontend:
+    image: ${REGISTRY}/dari-frontend:${VERSION}
+    build: !reset null

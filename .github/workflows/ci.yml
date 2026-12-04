@@ -5,8 +5,10 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    # main : la CI est lancée par le workflow CD (avant publication et déploiement)
+    branches-ignore: [main]
   pull_request:
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
